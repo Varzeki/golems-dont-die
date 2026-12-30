@@ -293,7 +293,7 @@ public class GolemsDontDiePlugin extends Plugin
 		rosterAccount = null;
 
 		loadKnowledge();
-		islandMemory.deserialise(setting(IslandMemory.MAP_KEY));
+		islandMemory.deserialise(this::setting);
 		islandMemory.loadBundled();
 		applyLearnedRoutes();
 		// Logged in, the golems come out now rather than at the next login.
@@ -672,7 +672,7 @@ public class GolemsDontDiePlugin extends Plugin
 
 		// Saved map first, shipped baseline underneath: what the player has walked beats a
 		// static export of the same ground.
-		islandMemory.deserialise(setting(IslandMemory.MAP_KEY));
+		islandMemory.deserialise(this::setting);
 		islandMemory.loadBundled();
 		// Anywhere a transport from the island leads is ground golems will walk; resolved
 		// lazily, after the network has loaded.
@@ -3815,7 +3815,7 @@ public class GolemsDontDiePlugin extends Plugin
 		{
 			return;
 		}
-		setSetting(IslandMemory.MAP_KEY, islandMemory.serialise());
+		islandMemory.serialise().forEach(this::setSetting);
 	}
 
 	// ---- hiding the original ----
