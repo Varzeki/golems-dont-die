@@ -47,6 +47,20 @@ public class ObstacleKnowledgeTest
 		assertFalse("a pipe of the same kind elsewhere opened too", knowledge.isUnlocked(elsewhere));
 	}
 
+	@Test
+	public void anotherCrossingOfAKnownRouteChangesNoRoute()
+	{
+		ObstacleKnowledge knowledge = new ObstacleKnowledge();
+		for (int i = 0; i < 2; i++)
+		{
+			knowledge.record(seen(PIPE, SQUEEZE, 4, 1622, 3808, 1626, 3808));
+		}
+		Object[] before = knowledge.learnedRoutes().toArray();
+		assertEquals(1, before.length);
+		knowledge.record(seen(PIPE, SQUEEZE, 4, 1622, 3808, 1626, 3808));
+		assertArrayEquals(before, knowledge.learnedRoutes().toArray());
+	}
+
 	/**
 	 * A door is the golems' own: usable without being seen, learned first or not, and pushed through
 	 * whatever a player was seen doing with it.
