@@ -83,6 +83,8 @@ public final class ObstacleDataFile
 
 	private boolean changed;
 
+	private final Object writing = new Object();
+
 	/**
 	 * Sightings of each crossing already sent, by kind and key. Read on the client thread, and added
 	 * to from a network thread when the server takes a post, so only under this file's lock.
@@ -187,11 +189,31 @@ public final class ObstacleDataFile
 	}
 
 	/** Writes the file, if anything has been added or sent since it was last written. */
-	public synchronized void save()
+	public void save()
+	{
+		synchronized (writing)
+		{
+			String text = textIfChanged();
+			if (text == null)
+			{
+				return;
+			}
+			try
+			{
+				store.write(text);
+			}
+			catch (IOException | RuntimeException e)
+			{
+				log.warn("Could not write the obstacle data file", e);
+			}
+		}
+	}
+
+	private synchronized String textIfChanged()
 	{
 		if (!changed)
 		{
-			return;
+			return null;
 		}
 		changed = false;
 		StringBuilder out = new StringBuilder();
@@ -223,14 +245,7 @@ public final class ObstacleDataFile
 				out.append("S\t").append(key).append('\t').append(entry.getValue()).append('\n');
 			}
 		}
-		try
-		{
-			store.write(out.toString());
-		}
-		catch (IOException | RuntimeException e)
-		{
-			log.warn("Could not write the obstacle data file", e);
-		}
+		return out.toString();
 	}
 
 	// ------------------------------------------------------------------ adding crossings
@@ -356,13 +371,16 @@ public final class ObstacleDataFile
 	 * the last post comes back after the file was written on stopping, and, not written, would be
 	 * sent again next time. From a network thread.
 	 */
-	public synchronized void markSent(List<Unsent> taken)
+	public void markSent(List<Unsent> taken)
 	{
-		for (Unsent u : taken)
+		synchronized (this)
 		{
-			sent.merge(u.key, u.upTo, Math::max);
+			for (Unsent u : taken)
+			{
+				sent.merge(u.key, u.upTo, Math::max);
+			}
+			changed = true;
 		}
-		changed = true;
 		save();
 	}
 

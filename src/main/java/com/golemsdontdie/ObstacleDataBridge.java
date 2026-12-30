@@ -3,6 +3,7 @@ package com.golemsdontdie;
 import com.golemsdontdie.telemetry.*;
 import com.google.gson.*;
 import java.io.*;
+import java.util.concurrent.*;
 import javax.inject.*;
 import net.runelite.client.util.*;
 import okhttp3.*;
@@ -28,6 +29,9 @@ class ObstacleDataBridge
 
 	@Inject
 	private Gson gson;
+
+	@Inject
+	private ScheduledExecutorService executor;
 
 	private ObstacleDataFile file;
 	private ObstacleDataSender sender;
@@ -95,7 +99,14 @@ class ObstacleDataBridge
 			}
 			return;
 		}
-		file.save();
+		if (now)
+		{
+			file.save();
+		}
+		else
+		{
+			executor.execute(file::save);
+		}
 		sender.send(file, config.shareObstacleData(), now, after);
 	}
 

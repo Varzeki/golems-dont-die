@@ -3,6 +3,7 @@ package com.golemsdontdie;
 import java.util.*;
 import java.util.function.*;
 import javax.inject.*;
+import lombok.Value;
 import lombok.extern.slf4j.*;
 import static com.golemsdontdie.RouteGeometry.span;
 
@@ -78,7 +79,33 @@ class ObstacleKnowledge
 	//
 	// Insertion-ordered, as every map here is: a HashMap's order shifts as keys are added, and
 	// routes become transports in that order, so each sighting renumbered every learned transport.
-	private final Map<String, List<int[]>> routes = new LinkedHashMap<>();
+	private final Map<Origin, List<int[]>> routes = new LinkedHashMap<>();
+
+	@Value
+	private static class Origin
+	{
+		int objectId;
+		int x;
+		int y;
+		int plane;
+
+		static Origin parse(String saved)
+		{
+			String[] parts = saved.split(",");
+			if (parts.length != 4)
+			{
+				throw new IllegalArgumentException("route key " + saved);
+			}
+			return new Origin(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
+				Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+		}
+
+		@Override
+		public String toString()
+		{
+			return objectId + "," + x + "," + y + "," + plane;
+		}
+	}
 
 	/**
 	 * The recent recordings of each kind of obstacle, by object rather than by place: what a
@@ -302,7 +329,7 @@ class ObstacleKnowledge
 			return;
 		}
 
-		String key = routeKey(sighting.objectId, sighting.fromX, sighting.fromY,
+		Origin key = new Origin(sighting.objectId, sighting.fromX, sighting.fromY,
 			sighting.fromPlane);
 		List<int[]> here = routes.computeIfAbsent(key, k -> new ArrayList<>());
 
@@ -344,7 +371,7 @@ class ObstacleKnowledge
 		{
 			for (int dy = -CONFIRM_TOLERANCE; dy <= CONFIRM_TOLERANCE; dy++)
 			{
-				List<int[]> seen = routes.get(routeKey(transport.getObjectId(), transport.getFromX() + dx,
+				List<int[]> seen = routes.get(new Origin(transport.getObjectId(), transport.getFromX() + dx,
 					transport.getFromY() + dy, transport.getFromPlane()));
 				if (seen == null)
 				{
@@ -391,23 +418,9 @@ class ObstacleKnowledge
 	private int sightingsFor(int objectId, int fromX, int fromY, int fromPlane, int[] to)
 	{
 		int total = 0;
-		for (Map.Entry<String, List<int[]>> e : routes.entrySet())
+		for (int[] same : neighbours(objectId, fromX, fromY, fromPlane, to))
 		{
-			String[] key = e.getKey().split(",");
-			int otherX = Integer.parseInt(key[1]);
-			int otherY = Integer.parseInt(key[2]);
-			if (Integer.parseInt(key[0]) != objectId || Integer.parseInt(key[3]) != fromPlane
-				|| Math.abs(otherX - fromX) > NEIGHBOUR_ORIGIN || Math.abs(otherY - fromY) > NEIGHBOUR_ORIGIN)
-			{
-				continue;
-			}
-			for (int[] other : e.getValue())
-			{
-				if (other[2] == to[2] && other[0] - otherX == to[0] - fromX && other[1] - otherY == to[1] - fromY)
-				{
-					total += other[3];
-				}
-			}
+			total += same[3];
 		}
 		return total;
 	}
@@ -420,30 +433,31 @@ class ObstacleKnowledge
 	private int flagsFor(int objectId, int fromX, int fromY, int fromPlane, int[] to)
 	{
 		int flags = to[4];
-		for (Map.Entry<String, List<int[]>> e : routes.entrySet())
+		for (int[] same : neighbours(objectId, fromX, fromY, fromPlane, to))
 		{
-			String[] key = e.getKey().split(",");
-			int otherX = Integer.parseInt(key[1]);
-			int otherY = Integer.parseInt(key[2]);
-			if (Integer.parseInt(key[0]) != objectId || Integer.parseInt(key[3]) != fromPlane
-				|| Math.abs(otherX - fromX) > NEIGHBOUR_ORIGIN || Math.abs(otherY - fromY) > NEIGHBOUR_ORIGIN)
-			{
-				continue;
-			}
-			for (int[] other : e.getValue())
-			{
-				if (other[2] == to[2] && other[0] - otherX == to[0] - fromX && other[1] - otherY == to[1] - fromY)
-				{
-					flags |= other[4];
-				}
-			}
+			flags |= same[4];
 		}
 		return flags;
 	}
 
-	private static String routeKey(int objectId, int x, int y, int plane)
+	private List<int[]> neighbours(int objectId, int fromX, int fromY, int fromPlane, int[] to)
 	{
-		return objectId + "," + x + "," + y + "," + plane;
+		List<int[]> same = new ArrayList<>();
+		for (int dx = -NEIGHBOUR_ORIGIN; dx <= NEIGHBOUR_ORIGIN; dx++)
+		{
+			for (int dy = -NEIGHBOUR_ORIGIN; dy <= NEIGHBOUR_ORIGIN; dy++)
+			{
+				for (int[] other : routes.getOrDefault(new Origin(objectId, fromX + dx, fromY + dy, fromPlane),
+					Collections.emptyList()))
+				{
+					if (other[2] == to[2] && other[0] - dx == to[0] && other[1] - dy == to[1])
+					{
+						same.add(other);
+					}
+				}
+			}
+		}
+		return same;
 	}
 
 	/**
@@ -457,60 +471,46 @@ class ObstacleKnowledge
 		// Routes off the line are no evidence, an old diagonal stile route ending beside the right
 		// one.
 		Set<Long> ends = new HashSet<>();
-		// Each key read as numbers once, not once per use.
-		List<int[]> keys = new ArrayList<>(routes.size());
-		for (String key : routes.keySet())
+		for (Map.Entry<Origin, List<int[]>> e : routes.entrySet())
 		{
-			String[] parts = key.split(",");
-			keys.add(new int[]{Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
-				Integer.parseInt(parts[3])});
-		}
-		int entry = 0;
-		for (Map.Entry<String, List<int[]>> e : routes.entrySet())
-		{
-			int[] from = keys.get(entry++);
-			int objectId = from[0];
-			int fromX = from[1];
-			int fromY = from[2];
-			int fromPlane = from[3];
+			Origin from = e.getKey();
 			for (int[] to : e.getValue())
 			{
-				if (followsObjectLine(objectId, fromX, fromY, fromPlane, to))
+				if (followsObjectLine(from.objectId, from.x, from.y, from.plane, to))
 				{
-					ends.add(RoamContext.tileKey(fromX, fromY, fromPlane));
+					ends.add(RoamContext.tileKey(from.x, from.y, from.plane));
 					ends.add(RoamContext.tileKey(to[0], to[1], to[2]));
 				}
 			}
 		}
 
 		List<int[]> out = new ArrayList<>();
-		entry = 0;
-		for (Map.Entry<String, List<int[]>> e : routes.entrySet())
+		for (Map.Entry<Origin, List<int[]>> e : routes.entrySet())
 		{
-			int[] from = keys.get(entry++);
+			Origin from = e.getKey();
 			for (int[] to : e.getValue())
 			{
-				if (jumpsOver(from[1], from[2], from[3], to, ends))
+				if (jumpsOver(from.x, from.y, from.plane, to, ends))
 				{
 					continue;
 				}
-				if (to[3] < SIGHTINGS_TO_UNLOCK && sightingsFor(from[0], from[1], from[2], from[3], to) < SIGHTINGS_TO_UNLOCK)
+				if (to[3] < SIGHTINGS_TO_UNLOCK && sightingsFor(from.objectId, from.x, from.y, from.plane, to) < SIGHTINGS_TO_UNLOCK)
 				{
 					continue;
 				}
 				// A route saved before its obstacle's line was known is held to it now, so the
 				// diagonal stile routes already in a profile stop being used once the stile is
 				// crossed, without anybody deleting them.
-				if (!followsObjectLine(from[0], from[1], from[2], from[3], to))
+				if (!followsObjectLine(from.objectId, from.x, from.y, from.plane, to))
 				{
 					continue;
 				}
-				Learned known = learned.get(from[0]);
+				Learned known = learned.get(from.objectId);
 				int[] route = {
-					from[0], from[1], from[2], from[3],
+					from.objectId, from.x, from.y, from.plane,
 					to[0], to[1], to[2],
 					known == null ? 1 : Math.max(1, known.ticks),
-					flagsFor(from[0], from[1], from[2], from[3], to),
+					flagsFor(from.objectId, from.x, from.y, from.plane, to),
 				};
 				if (routeFilter == null || routeFilter.test(route))
 				{
@@ -777,7 +777,7 @@ class ObstacleKnowledge
 	String serialiseRoutes()
 	{
 		StringBuilder sb = new StringBuilder();
-		for (Map.Entry<String, List<int[]>> e : routes.entrySet())
+		for (Map.Entry<Origin, List<int[]>> e : routes.entrySet())
 		{
 			for (int[] to : e.getValue())
 			{
@@ -810,18 +810,7 @@ class ObstacleKnowledge
 			{
 				String[] halves = entry.split(">");
 				String[] to = halves[1].split(",");
-				// The key is read back as numbers whenever routes are listed, outside any try, so
-				// one bad key saved here would stop the plugin starting.
-				String[] from = halves[0].split(",");
-				if (from.length != 4)
-				{
-					throw new IllegalArgumentException("route key " + halves[0]);
-				}
-				for (String part : from)
-				{
-					Integer.parseInt(part);
-				}
-				routes.computeIfAbsent(halves[0], k -> new ArrayList<>())
+				routes.computeIfAbsent(Origin.parse(halves[0]), k -> new ArrayList<>())
 					.add(new int[]{Integer.parseInt(to[0]), Integer.parseInt(to[1]),
 						Integer.parseInt(to[2]), Integer.parseInt(to[3]),
 						to.length > 4 ? Integer.parseInt(to[4]) : 0});

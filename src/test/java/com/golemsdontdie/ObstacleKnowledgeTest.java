@@ -1,5 +1,6 @@
 package com.golemsdontdie;
 
+import java.util.List;
 import org.junit.Test;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -98,5 +99,18 @@ public class ObstacleKnowledgeTest
 			knowledge.record(seen(PIPE, SQUEEZE, 12, 1622, 3808, 1626, 3808));
 		}
 		assertEquals("a settled obstacle's timing moved", 4, knowledge.ticksFor(here));
+	}
+
+	@Test
+	public void neighbouringOriginsCountTogether()
+	{
+		ObstacleKnowledge knowledge = new ObstacleKnowledge();
+		knowledge.deserialiseRoutes("1,100,100,0>103,100,0,1;1,102,98,0>105,98,0,1,1"
+			+ ";2,100,100,0>103,100,0,1;2,103,100,0>106,100,0,1"
+			+ ";3,200,100,0>203,100,0,1;3,201,100,1>204,100,1,1;4,201,102,0>204,102,0,1");
+		List<int[]> learned = knowledge.learnedRoutes();
+		assertEquals(2, learned.size());
+		assertArrayEquals(new int[]{1, 100, 100, 0, 103, 100, 0, 1, 1}, learned.get(0));
+		assertArrayEquals(new int[]{1, 102, 98, 0, 105, 98, 0, 1, 1}, learned.get(1));
 	}
 }

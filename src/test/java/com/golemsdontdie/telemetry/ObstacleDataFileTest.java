@@ -2,6 +2,9 @@ package com.golemsdontdie.telemetry;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
+import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -229,5 +232,44 @@ public class ObstacleDataFileTest
 		return new PlayerCrossing(12345, "Stile\there", "Climb-over Stile", new int[]{839, 839}, 3, 33, 12,
 			fromX, fromY, 0, toX, toY, 0, 0, 2, false,
 			new int[][]{{0, 0, 0}, {2, 64, 0}, {4, 256, 0}}, new int[][]{{0, 839}}, 0, false, false);
+	}
+
+	@Test(timeout = 20_000)
+	public void writingHoldsNobodyUp()
+	{
+		ObstacleDataFile[] data = new ObstacleDataFile[1];
+		boolean[] waited = {false};
+		int[] writes = {0};
+		data[0] = new ObstacleDataFile(new ObstacleDataFile.Store()
+		{
+			@Override
+			public boolean exists()
+			{
+				return false;
+			}
+
+			@Override
+			public BufferedReader reader()
+			{
+				throw new AssertionError("no file to read");
+			}
+
+			@Override
+			public void write(String text)
+			{
+				writes[0]++;
+				try
+				{
+					CompletableFuture.runAsync(() -> data[0].unsent(1)).get(5, TimeUnit.SECONDS);
+				}
+				catch (Exception e)
+				{
+					waited[0] = true;
+				}
+			}
+		}, "test");
+		data[0].markSent(Collections.emptyList());
+		Assert.assertEquals(1, writes[0]);
+		Assert.assertFalse("the file was locked while it was written", waited[0]);
 	}
 }
